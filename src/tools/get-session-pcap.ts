@@ -21,7 +21,7 @@ export function registerGetSessionPcapTool(server: McpServer, apiBase: string, a
       scope: z.string().optional().describe("Data scope for the query (default: workspace)"),
     },
     outputSchema: pcapFileSchema,
-    annotations: { readOnlyHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     handler: async ({ session_id, scope }, { client, log }) => {
       const outputPath = join(tmpdir(), `session-${randomUUID()}.pcap`);
       const params: Record<string, unknown> = {};
