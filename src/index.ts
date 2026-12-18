@@ -17,14 +17,19 @@ import { registerArticleResources } from "./resources/articles.js";
 
 declare const __PKG_VERSION__: string;
 
-const INSTRUCTIONS = `This MCP server provides comprehensive access to GreyNoise Intelligence data on IP addresses scanning the internet or attempting to exploit vulnerabilities, along with information about GreyNoise's detection capabilities:
+const LOCAL_SESSIONS =
+  "- Sessions: access raw network session data captured by GreyNoise sensors. Retrieve session metadata, download PCAP captures for individual sessions, or export PCAPs for multiple sessions matching query criteria.";
+const REMOTE_SESSIONS =
+  "- Sessions: search, count and retrieve metadata for raw network sessions captured by GreyNoise sensors. PCAP downloads are not available over this remote connection.";
+
+const instructions = (fileTools: boolean) => `This MCP server provides comprehensive access to GreyNoise Intelligence data on IP addresses scanning the internet or attempting to exploit vulnerabilities, along with information about GreyNoise's detection capabilities:
 
 - Tags: retrieve comprehensive metadata about detection coverage including tag details, activity, and trending vulnerabilities.
 - IP addresses: retrieve comprehensive metadata about IP addresses including Internet Scanner Intelligence (scanning activity, classification, raw scan data) and Business Service Intelligence (BSI - known business services, trust levels). Supports single IP lookup, quick checks, and bulk multi-IP checking.
 - CVEs: retrieve information on GreyNoise CVE coverage and internet exploitation activity.
 - GNQL: search GreyNoise's database using a powerful domain-specific query language. Full query (with raw scan data) and metadata-only query (lighter, without raw data) are available.
 - Recall: temporal analysis of IP activity via timeseries endpoints. Retrieve hourly records or aggregated unique IP counts over time ranges.
-- Sessions: access raw network session data captured by GreyNoise sensors. Retrieve session metadata, download PCAP captures for individual sessions, or export PCAPs for multiple sessions matching query criteria.
+${fileTools ? LOCAL_SESSIONS : REMOTE_SESSIONS}
 
 Each tool provides structured, formatted output for easy analysis and integration.`;
 
@@ -51,13 +56,13 @@ Options:
   return { transport };
 }
 
-export function createServer(apiBase: string, apiKeyGetter: () => string): McpServer {
+export function createServer(apiBase: string, apiKeyGetter: () => string, { fileTools = true } = {}): McpServer {
   const server = new McpServer(
     { name: "greynoise-mcp", version: __PKG_VERSION__ },
-    { capabilities: { tools: {}, prompts: {}, resources: {}, logging: {} }, instructions: INSTRUCTIONS },
+    { capabilities: { tools: {}, prompts: {}, resources: {}, logging: {} }, instructions: instructions(fileTools) },
   );
 
-  registerAllTools(server, apiBase, apiKeyGetter);
+  registerAllTools(server, apiBase, apiKeyGetter, { fileTools });
 
   registerResources(server, apiBase, apiKeyGetter);
   registerArticleResources(server, apiBase, apiKeyGetter);
@@ -96,7 +101,7 @@ async function startHttp(apiBase: string): Promise<void> {
     res.status(405).json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null });
 
   app.post("/mcp", checkAuthorization, async (req: any, res: any) => {
-    const server = createServer(apiBase, () => req.greynoiseApiKey);
+    const server = createServer(apiBase, () => req.greynoiseApiKey, { fileTools: false });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableDnsRebindingProtection: true,
