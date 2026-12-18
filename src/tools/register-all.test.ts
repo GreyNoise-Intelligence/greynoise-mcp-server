@@ -1,0 +1,27 @@
+import { describe, expect, it } from "@jest/globals";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { registerAllTools } from "./register-all.js";
+
+interface ToolConfig {
+  title?: string;
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+}
+
+function registeredTools(): [string, ToolConfig][] {
+  const tools: [string, ToolConfig][] = [];
+  const server = { registerTool: (name: string, config: ToolConfig) => tools.push([name, config]) };
+  registerAllTools(server as unknown as McpServer, "https://api.example.test", () => "key");
+  return tools;
+}
+
+describe("registerAllTools", () => {
+  it("registers tools", () => {
+    expect(registeredTools().length).toBeGreaterThan(0);
+  });
+
+  it.each(registeredTools())("%s has a title and declares read-only or destructive", (_name, config) => {
+    expect(config.title).toBeTruthy();
+    const { readOnlyHint, destructiveHint } = config.annotations ?? {};
+    expect(readOnlyHint === true || typeof destructiveHint === "boolean").toBe(true);
+  });
+});

@@ -267,7 +267,7 @@ export function registerSessionSearchTools(server: McpServer, apiBase: string, a
       scope,
     },
     outputSchema: sessionExportFileSchema,
-    annotations: { readOnlyHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     handler: async ({ session_id, type, scope }, { client, log }) => {
       const fmt = type ?? "pcap";
       const ext = fmt === "pcap" ? "pcap" : "bin";

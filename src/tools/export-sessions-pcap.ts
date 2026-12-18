@@ -27,7 +27,7 @@ Use Lucene query syntax to filter sessions (e.g., "destination.port:443", "sourc
       scope: z.string().optional().describe("Data scope for the query (default: workspace)"),
     },
     outputSchema: pcapFileSchema,
-    annotations: { readOnlyHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     handler: async ({ start_time, end_time, query, size, sort_by, sort_desc, scope }, { client, log }) => {
       const outputPath = join(tmpdir(), `sessions-export-${randomUUID()}.pcap`);
 

@@ -60,6 +60,17 @@ async function callTool(client, name, args) {
   }
 }
 
+// A new blocklist answers 503 "being prepared" until the API has built it.
+async function callWhenPrepared(client, name, args, attempts = 12, delayMs = 5000) {
+  for (let i = 1; i < attempts; i++) {
+    const r = await client.callTool({ name, arguments: args }).catch(() => null);
+    const text = r?.content?.find((x) => x.type === "text")?.text ?? "";
+    if (!(r?.isError && /being prepared/.test(text))) break;
+    await new Promise((res) => setTimeout(res, delayMs));
+  }
+  return callTool(client, name, args);
+}
+
 async function cleanup(client) {
   if (created.length === 0) return;
   console.log(`\n── Cleanup: deleting ${created.length} leftover resource(s) ──`);
@@ -193,7 +204,7 @@ async function writeRoundTrip(client) {
     { query: "classification:malicious", name: "mcp-validate-DELETE-ME", ip_limit: 10 }, "blocklist");
   if (blId) {
     await callTool(client, "get-blocklist", { blocklist_id: blId });
-    await callTool(client, "get-blocklist-ips", { blocklist_id: blId });
+    await callWhenPrepared(client, "get-blocklist-ips", { blocklist_id: blId });
     await callTool(client, "update-blocklist", { blocklist_id: blId, query: "classification:malicious", enabled: false });
     const r = await callTool(client, "delete-blocklist", { blocklist_id: blId });
     if (r && !r.isError) untrack(blId);
