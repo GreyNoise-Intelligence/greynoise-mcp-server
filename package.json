@@ -57,10 +57,12 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@jest/globals": "^30.5.2",
     "@types/express": "^5.0.2",
+    "@types/jest": "^30.0.0",
     "@types/node": "^22.0.2",
-    "jest": "^29.7.0",
-    "ts-jest": "^29.4.1",
+    "jest": "^30.5.2",
+    "ts-jest": "^29.4.15",
     "ts-node": "^10.9.1",
     "tsup": "^8.0.0",
     "typescript": "^5.9.2"
