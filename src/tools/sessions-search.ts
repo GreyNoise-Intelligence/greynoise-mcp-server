@@ -70,7 +70,12 @@ function parseCsv(text: string): string[][] {
   return rows;
 }
 
-export function registerSessionSearchTools(server: McpServer, apiBase: string, apiKeyGetter: () => string) {
+export function registerSessionSearchTools(
+  server: McpServer,
+  apiBase: string,
+  apiKeyGetter: () => string,
+  { fileTools = true }: { fileTools?: boolean } = {},
+) {
   defineTool(server, apiBase, apiKeyGetter, {
     name: "search-sessions",
     title: "Search Sessions",
@@ -252,6 +257,8 @@ export function registerSessionSearchTools(server: McpServer, apiBase: string, a
       return { text: formatSessionUniqueValues(structured), structured };
     },
   });
+
+  if (!fileTools) return;
 
   defineTool(server, apiBase, apiKeyGetter, {
     name: "export-session-data",
