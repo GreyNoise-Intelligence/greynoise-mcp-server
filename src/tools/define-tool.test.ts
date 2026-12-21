@@ -31,6 +31,24 @@ describe("toUserMessage", () => {
     expect(msg).toContain("slow down");
   });
 
+  it("passes a 400's validation message through as a readable error", () => {
+    const body = JSON.stringify({ error: "silence period must be longer than the schedule interval" });
+    const msg = toUserMessage(new GreyNoiseApiError(400, "v2/workspaces/w/alerts/a", `400 ${body}`));
+    expect(msg).toBe("Invalid request (400): the GreyNoise API said: silence period must be longer than the schedule interval");
+  });
+
+  it("passes a 422's message field through", () => {
+    const body = JSON.stringify({ message: "silence period must be at most one year" });
+    const msg = toUserMessage(new GreyNoiseApiError(422, "v2/workspaces/w/alerts", `422 ${body}`));
+    expect(msg).toBe("Invalid request (422): the GreyNoise API said: silence period must be at most one year");
+  });
+
+  it("says a 400 with no body was rejected", () => {
+    expect(toUserMessage(new GreyNoiseApiError(400, "v2/workspaces/w/alerts", "400"))).toBe(
+      "Invalid request (400): the GreyNoise API rejected the request.",
+    );
+  });
+
   it("falls back to a generic message for non-API errors", () => {
     expect(toUserMessage(new Error("boom"))).toBe("Error: boom");
   });

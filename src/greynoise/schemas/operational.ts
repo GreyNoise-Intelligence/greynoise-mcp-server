@@ -31,7 +31,7 @@ const alertScheduleSchema = passthrough({
   time_of_day: z.string().optional(),
   day_of_week: z.string().optional(),
 });
-const alertRecipientSchema = passthrough({ type: z.string(), value: z.string() });
+const alertRecipientSchema = passthrough({ type: z.string(), value: z.string(), format: z.string().optional() });
 
 export const alertSchema = passthrough({
   id: z.string(),
@@ -45,6 +45,8 @@ export const alertSchema = passthrough({
   parameters: z.array(alertParameterSchema).nullish(),
   schedule: alertScheduleSchema.nullish(),
   recipients: z.array(alertRecipientSchema).nullish(),
+  silence_period: z.number().nullish(),
+  silence_period_unit: z.string().nullish(),
   created_at: z.string().optional(),
   updated_at: z.string().optional(),
 });

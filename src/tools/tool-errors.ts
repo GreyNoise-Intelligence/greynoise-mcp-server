@@ -7,6 +7,14 @@ export function toUserMessage(error: unknown): string {
         return "Authentication failed (401): the GreyNoise API key is missing, invalid, or expired. Check the GREYNOISE_API_KEY.";
       case 403:
         return "Not entitled (403): this GreyNoise API key's plan does not include this capability. This is an access limitation, not evidence that the data is absent.";
+      case 400:
+      case 422: {
+        // A rejected write: the API's message says which field is wrong and why.
+        const detail = apiMessage(error);
+        return detail
+          ? `Invalid request (${error.status}): the GreyNoise API said: ${detail}`
+          : `Invalid request (${error.status}): the GreyNoise API rejected the request.`;
+      }
       case 404:
         return `Not found (404): ${error.endpoint}.`;
       case 429: {
