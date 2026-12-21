@@ -123,3 +123,84 @@ describe("create-alert", () => {
     );
   });
 });
+
+describe("update-alert", () => {
+  const target = { workspace_id: WS, alert_id: ALERT };
+
+  it("sends a name-only update as a PATCH carrying only the name", async () => {
+    const result = await call("update-alert", { ...target, name: "Renamed" });
+    expect(result.isError).toBeUndefined();
+    expect(sent()).toEqual([{ url: ALERT_PATH, method: "PATCH", body: { name: "Renamed" } }]);
+  });
+
+  it("sends a silence period as a pair", async () => {
+    await call("update-alert", { ...target, silence_period: 2, silence_period_unit: "week" });
+    expect(sent()[0].body).toEqual({ silence_period: 2, silence_period_unit: "week" });
+  });
+
+  it("sends no silence when the update leaves it out", async () => {
+    await call("update-alert", { ...target, query: "tags:mirai", schedule: { type: "weekly", day_of_week: "monday" } });
+    const [req] = sent();
+    expect(req.body).toEqual({
+      parameters: [{ type: "query", value: "tags:mirai" }],
+      schedule: { type: "weekly", day_of_week: "monday" },
+    });
+  });
+
+  it("clears the silence when both halves are null", async () => {
+    await call("update-alert", { ...target, silence_period: null, silence_period_unit: null });
+    expect(sent()[0].body).toEqual({ silence_period: null, silence_period_unit: null });
+  });
+
+  it.each([
+    [{ silence_period: 2 }],
+    [{ silence_period_unit: "day" }],
+    [{ silence_period: null }],
+    [{ silence_period: null, silence_period_unit: "day" }],
+    [{ silence_period: 2, silence_period_unit: null }],
+  ])("refuses the one-sided silence %p before any request", async (silence) => {
+    const result = await call("update-alert", { ...target, name: "Renamed", ...silence });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("silence_period and silence_period_unit must be given together");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses an update that changes nothing", async () => {
+    const result = await call("update-alert", target);
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("Nothing to update");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("sends recipients whole, with format, and leaves out headers the caller omitted", async () => {
+    const recipients = [
+      { type: "webhook", value: "https://hooks.example.com/slack", format: "slack" },
+      { type: "webhook", value: "https://hooks.example.com/siem", headers: { Authorization: "Bearer t" } },
+      { type: "webhook", value: "https://hooks.example.com/old", headers: null },
+      { type: "email", value: "soc@example.com" },
+    ];
+    await call("update-alert", { ...target, recipients });
+    const body = sent()[0].body;
+    expect(body).toEqual({ recipients });
+    const [slack] = body?.recipients as Record<string, unknown>[];
+    expect(slack).not.toHaveProperty("headers");
+  });
+
+  it("sends enabled false and the query workspace when given", async () => {
+    await call("update-alert", { ...target, enabled: false, query_workspace_id: WS });
+    expect(sent()[0].body).toEqual({ enabled: false, query_workspace_id: WS });
+  });
+
+  it("returns the API's validation message as a readable error", async () => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 400,
+      text: async () => JSON.stringify({ error: "silence period must be at most one year" }),
+      headers: { get: () => null },
+    });
+    const result = await call("update-alert", { ...target, silence_period: 60, silence_period_unit: "week" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe("Invalid request (400): the GreyNoise API said: silence period must be at most one year");
+  });
+});

@@ -47,6 +47,30 @@ const recipientsSchema = z
   .min(1)
   .describe("Where to send alert notifications");
 
+const updateRecipientsSchema = z
+  .array(
+    z.object({
+      type: z.enum(["email", "webhook"]).describe("Delivery channel"),
+      value: z.string().describe("Email address, or webhook URL"),
+      headers: z
+        .record(z.string(), z.string())
+        .nullable()
+        .optional()
+        .describe(
+          "Custom headers for webhook delivery. Omit to keep the headers already stored for this webhook (matched by type and value); " +
+            "alert reads never return headers, so leave them out unless you mean to change them. Give headers to replace them, or null to remove them.",
+        ),
+      format: recipientFormat.optional().describe(
+        "Message format: 'default' (GreyNoise's standard payload) or 'slack' (a Slack message; webhook recipients only). " +
+          "Omit to keep the format already stored for this recipient (matched by type and value).",
+      ),
+    }),
+  )
+  .min(1)
+  .describe(
+    "New recipient list, replacing the stored one whole: include every recipient the alert should keep. Omit to keep the current recipients.",
+  );
+
 const scheduleSchema = z
   .object({
     type: z.string().describe("Schedule type, e.g. 'daily' or 'weekly'"),
@@ -158,27 +182,69 @@ export function registerAlertTools(server: McpServer, apiBase: string, apiKeyGet
   defineTool(server, apiBase, apiKeyGetter, {
     name: "update-alert",
     title: "Update Alert",
-    description: "Update an alert's query, schedule, recipients, name, or enabled state.",
+    description:
+      "Change an alert's name, query, schedule, recipients, enabled state or silence period. Only the fields you give are changed; " +
+      "every field you leave out keeps its current value. A schedule or recipient list you give replaces the stored one whole. " +
+      "Silence period: the alert is still checked on its schedule, but after an alert is sent, further alerts are skipped for the period; " +
+      "set silence_period and silence_period_unit together to add or change it, or set both to null to remove it.",
     inputSchema: {
       workspace_id: wid,
       alert_id: aid,
-      name: z.string().describe("Alert name"),
-      query: z.string().describe("GNQL query the alert monitors"),
-      schedule: scheduleSchema,
-      recipients: recipientsSchema,
-      enabled: z.boolean().optional().describe("Whether the alert is active"),
-      query_workspace_id: z.string().optional().describe("Workspace to run the query against, if different"),
+      name: z.string().optional().describe("New alert name. Omit to keep the current name."),
+      query: z.string().optional().describe("New GNQL query the alert monitors. Omit to keep the current query."),
+      schedule: scheduleSchema
+        .optional()
+        .describe(
+          "New schedule, replacing the stored one whole: include time_of_day and day_of_week if the alert should keep them. Omit to keep the current schedule.",
+        ),
+      recipients: updateRecipientsSchema.optional(),
+      enabled: z.boolean().optional().describe("Whether the alert is active. Omit to keep the current state."),
+      query_workspace_id: z
+        .string()
+        .optional()
+        .describe("Workspace to run the query against, if different. Omit to keep the current one."),
+      silence_period: silencePeriod
+        .nullable()
+        .optional()
+        .describe(`Silence period length, in silence_period_unit. ${silenceDescription} Omit both to keep the current silence; set both to null to remove it.`),
+      silence_period_unit: silencePeriodUnit
+        .nullable()
+        .optional()
+        .describe("Unit of silence_period: 'hour', 'day' or 'week'. Set to null, with silence_period null, to remove the silence."),
     },
     outputSchema: alertSchema,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
-    handler: async ({ workspace_id, alert_id, name, query, schedule, recipients, enabled, query_workspace_id }, { client }) => {
+    handler: async (
+      {
+        workspace_id,
+        alert_id,
+        name,
+        query,
+        schedule,
+        recipients,
+        enabled,
+        query_workspace_id,
+        silence_period,
+        silence_period_unit,
+      },
+      { client },
+    ) => {
+      // A partial update: send only what the caller gave, so the API keeps every other field.
+      const body: Record<string, unknown> = {
+        ...(name !== undefined && { name }),
+        ...(enabled !== undefined && { enabled }),
+        ...(query_workspace_id !== undefined && { query_workspace_id }),
+        ...(query !== undefined && { parameters: [{ type: "query", value: query }] }),
+        ...(schedule !== undefined && { schedule }),
+        ...(recipients !== undefined && { recipients }),
+        ...silenceFields(silence_period, silence_period_unit),
+      };
+      if (Object.keys(body).length === 0) {
+        throw new Error("Nothing to update: give at least one field to change.");
+      }
       const ws = workspace_id ?? (await client.workspaceId());
-      const data = await client.put(
-        `${v2(ws)}/${encodeURIComponent(alert_id)}`,
-        alertSchema,
-        buildBody(query, name, schedule, recipients, enabled, query_workspace_id),
-      );
-      return { text: `Updated alert "${data.name ?? data.id}".`, structured: data };
+      const data = await client.patch(`${v2(ws)}/${encodeURIComponent(alert_id)}`, alertSchema, body);
+      return { text: `Updated alert "${data.name ?? data.id}" (changed: ${Object.keys(body).join(", ")}).`, structured: data };
     },
   });
 

@@ -145,9 +145,9 @@ Every tool returns both human-readable text and machine-readable `structuredCont
 
 | Tool | Notes |
 |---|---|
-| `create-alert` | Scheduled GNQL alert with email/webhook recipients. |
+| `create-alert` | Scheduled GNQL alert with email/webhook recipients and an optional silence period. |
 | `list-alerts` / `get-alert` | Read. |
-| `update-alert` | Update query/schedule/recipients/name/enabled. |
+| `update-alert` | Partial update of query/schedule/recipients/name/enabled/silence period: fields left out keep their values. |
 | `enable-alert` / `disable-alert` | Resume / pause. |
 | `delete-alert` | **Destructive** — clients confirm. |
 | `test-alert-webhook` | Send a test payload to a webhook URL. |
