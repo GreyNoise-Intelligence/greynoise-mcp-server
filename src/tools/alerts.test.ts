@@ -204,3 +204,14 @@ describe("update-alert", () => {
     expect(result.content[0].text).toBe("Invalid request (400): the GreyNoise API said: silence period must be at most one year");
   });
 });
+
+describe("enable-alert and disable-alert", () => {
+  it.each([
+    ["disable-alert", false],
+    ["enable-alert", true],
+  ])("%s sends only the flag to the enabled endpoint", async (tool, enabled) => {
+    const result = await call(tool as string, { workspace_id: WS, alert_id: ALERT });
+    expect(result.isError).toBeUndefined();
+    expect(sent()).toEqual([{ url: `${ALERT_PATH}/enabled`, method: "PATCH", body: { enabled } }]);
+  });
+});

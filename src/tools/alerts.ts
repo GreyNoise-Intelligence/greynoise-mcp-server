@@ -15,20 +15,9 @@ const wid = z.string().optional().describe("Workspace ID (UUID). Defaults to the
 const aid = z.string().describe("Alert ID (UUID)");
 const v2 = (id: string) => `v2/workspaces/${encodeURIComponent(id)}/alerts`;
 
-// v2 alerts have no dedicated enable/disable endpoint — toggle via a full update
-// (a partial update would clobber the alert's other fields).
-async function setAlertEnabled(client: GreyNoiseClient, workspace_id: string, alert_id: string, enabled: boolean) {
-  const path = `${v2(workspace_id)}/${encodeURIComponent(alert_id)}`;
-  const a = await client.get(path, alertSchema);
-  const body = {
-    name: a.name ?? "",
-    enabled,
-    query_workspace_id: a.query_workspace_id,
-    parameters: [{ type: "query", value: a.gnql_query ?? "" }],
-    schedule: a.schedule ?? { type: "daily" },
-    recipients: (a.recipients ?? []).map((r) => ({ type: r.type, value: r.value })),
-  };
-  return client.put(path, alertSchema, body);
+// The enabled endpoint takes only the flag, so a toggle can't rewrite or clear the alert's other fields.
+function setAlertEnabled(client: GreyNoiseClient, workspace_id: string, alert_id: string, enabled: boolean) {
+  return client.patch(`${v2(workspace_id)}/${encodeURIComponent(alert_id)}/enabled`, alertSchema, { enabled });
 }
 
 const recipientFormat = z
