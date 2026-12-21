@@ -108,6 +108,16 @@ describe("create-alert", () => {
     expect(req.body?.recipients).toEqual([{ type: "webhook", value: "https://hooks.example.com/x", format: "slack" }]);
   });
 
+  it("refuses a Slack format on an email recipient before any request", async () => {
+    const result = await call("create-alert", {
+      ...createArgs,
+      recipients: [{ type: "email", value: "soc@example.com", format: "slack" }],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("only for webhook recipients");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("returns the API's validation message as a readable error", async () => {
     fetchMock.mockReset();
     fetchMock.mockResolvedValueOnce({
@@ -162,6 +172,27 @@ describe("update-alert", () => {
     const result = await call("update-alert", { ...target, name: "Renamed", ...silence });
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("silence_period and silence_period_unit must be given together");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("names the changed fields as the caller gave them", async () => {
+    const result = await call("update-alert", {
+      ...target,
+      name: "Renamed",
+      query: "tags:mirai",
+      silence_period: 1,
+      silence_period_unit: "week",
+    });
+    expect(result.content[0].text).toBe('Updated alert "Stored alert" (changed: name, query, silence period).');
+  });
+
+  it("refuses a Slack format on an email recipient before any request", async () => {
+    const result = await call("update-alert", {
+      ...target,
+      recipients: [{ type: "email", value: "soc@example.com", format: "slack" }],
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("recipients[0]: the 'slack' format is only for webhook recipients");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

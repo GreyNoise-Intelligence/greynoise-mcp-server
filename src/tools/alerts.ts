@@ -98,6 +98,12 @@ function silenceFields(
   );
 }
 
+/** checkRecipientFormats refuses a Slack format on a non-webhook recipient before any request is made. */
+function checkRecipientFormats(recipients: { type: string; format?: string }[] | undefined): void {
+  const bad = (recipients ?? []).findIndex((r) => r.format === "slack" && r.type !== "webhook");
+  if (bad >= 0) throw new Error(`recipients[${bad}]: the 'slack' format is only for webhook recipients.`);
+}
+
 const buildBody = (query: string, name: string, schedule: unknown, recipients: unknown, enabled?: boolean, queryWs?: string) => ({
   name,
   enabled,
@@ -133,6 +139,7 @@ export function registerAlertTools(server: McpServer, apiBase: string, apiKeyGet
       { client },
     ) => {
       const silence = silenceFields(silence_period, silence_period_unit);
+      checkRecipientFormats(recipients);
       const ws = workspace_id ?? (await client.workspaceId());
       const data = await client.post(v2(ws), alertSchema, {
         ...buildBody(query, name, schedule, recipients, enabled, query_workspace_id),
@@ -218,6 +225,7 @@ export function registerAlertTools(server: McpServer, apiBase: string, apiKeyGet
       },
       { client },
     ) => {
+      checkRecipientFormats(recipients);
       // A partial update: send only what the caller gave, so the API keeps every other field.
       const body: Record<string, unknown> = {
         ...(name !== undefined && { name }),
@@ -233,7 +241,11 @@ export function registerAlertTools(server: McpServer, apiBase: string, apiKeyGet
       }
       const ws = workspace_id ?? (await client.workspaceId());
       const data = await client.patch(`${v2(ws)}/${encodeURIComponent(alert_id)}`, alertSchema, body);
-      return { text: `Updated alert "${data.name ?? data.id}" (changed: ${Object.keys(body).join(", ")}).`, structured: data };
+      // Name the fields as the caller gave them: the query travels as "parameters", the silence as a pair.
+      const changed = [
+        ...new Set(Object.keys(body).map((k) => (k === "parameters" ? "query" : k.startsWith("silence_") ? "silence period" : k))),
+      ];
+      return { text: `Updated alert "${data.name ?? data.id}" (changed: ${changed.join(", ")}).`, structured: data };
     },
   });
 
