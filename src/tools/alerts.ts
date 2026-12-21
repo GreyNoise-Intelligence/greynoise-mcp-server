@@ -31,12 +31,17 @@ async function setAlertEnabled(client: GreyNoiseClient, workspace_id: string, al
   return client.put(path, alertSchema, body);
 }
 
+const recipientFormat = z
+  .enum(["default", "slack"])
+  .describe("Message format: 'default' (GreyNoise's standard payload) or 'slack' (a Slack message; webhook recipients only)");
+
 const recipientsSchema = z
   .array(
     z.object({
       type: z.enum(["email", "webhook"]).describe("Delivery channel"),
       value: z.string().describe("Email address, or webhook URL"),
       headers: z.record(z.string(), z.string()).optional().describe("Custom headers for webhook delivery"),
+      format: recipientFormat.optional(),
     }),
   )
   .min(1)
@@ -53,6 +58,33 @@ const scheduleSchema = z
   })
   .describe("When the alert query runs and notifies");
 
+const silenceUnits = ["hour", "day", "week"] as const;
+type SilenceUnit = (typeof silenceUnits)[number];
+
+const silenceDescription =
+  "The alert is still checked on its schedule, but after an alert is sent, further alerts are skipped for this period. " +
+  "Give silence_period and silence_period_unit together. The period must be longer than the schedule's interval and at most one year.";
+const silencePeriod = z.number().int().positive().describe(`Silence period length, in silence_period_unit. ${silenceDescription}`);
+const silencePeriodUnit = z.enum(silenceUnits).describe("Unit of silence_period: 'hour', 'day' or 'week'");
+
+/**
+ * silenceFields returns the silence pair to send, or nothing when neither half was given.
+ * Both halves null clears the silence; giving only one half is refused before any request is made.
+ */
+function silenceFields(
+  period: number | null | undefined,
+  unit: SilenceUnit | null | undefined,
+): { silence_period?: number | null; silence_period_unit?: SilenceUnit | null } {
+  if (period === undefined && unit === undefined) return {};
+  if (period === null && unit === null) return { silence_period: null, silence_period_unit: null };
+  if (period !== undefined && period !== null && unit !== undefined && unit !== null) {
+    return { silence_period: period, silence_period_unit: unit };
+  }
+  throw new Error(
+    "silence_period and silence_period_unit must be given together: set both to add or change the silence, or set both to null to remove it.",
+  );
+}
+
 const buildBody = (query: string, name: string, schedule: unknown, recipients: unknown, enabled?: boolean, queryWs?: string) => ({
   name,
   enabled,
@@ -67,7 +99,9 @@ export function registerAlertTools(server: McpServer, apiBase: string, apiKeyGet
     name: "create-alert",
     title: "Create Alert",
     description:
-      "Create a scheduled alert that runs a GNQL query and notifies recipients (email/webhook) when it matches. Requires a plan entitled to alerts.",
+      "Create a scheduled alert that runs a GNQL query and notifies recipients (email/webhook) when it matches. " +
+      "Optionally set a silence period: the alert is still checked on its schedule, but after an alert is sent, further alerts are skipped for the period. " +
+      "Requires a plan entitled to alerts.",
     inputSchema: {
       workspace_id: wid,
       name: z.string().describe("Alert name"),
@@ -76,16 +110,21 @@ export function registerAlertTools(server: McpServer, apiBase: string, apiKeyGet
       recipients: recipientsSchema,
       enabled: z.boolean().optional().describe("Whether the alert is active (default: true)"),
       query_workspace_id: z.string().optional().describe("Workspace to run the query against, if different"),
+      silence_period: silencePeriod.optional(),
+      silence_period_unit: silencePeriodUnit.optional(),
     },
     outputSchema: alertSchema,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-    handler: async ({ workspace_id, name, query, schedule, recipients, enabled, query_workspace_id }, { client }) => {
+    handler: async (
+      { workspace_id, name, query, schedule, recipients, enabled, query_workspace_id, silence_period, silence_period_unit },
+      { client },
+    ) => {
+      const silence = silenceFields(silence_period, silence_period_unit);
       const ws = workspace_id ?? (await client.workspaceId());
-      const data = await client.post(
-        v2(ws),
-        alertSchema,
-        buildBody(query, name, schedule, recipients, enabled, query_workspace_id),
-      );
+      const data = await client.post(v2(ws), alertSchema, {
+        ...buildBody(query, name, schedule, recipients, enabled, query_workspace_id),
+        ...silence,
+      });
       return { text: `Created alert "${data.name ?? data.id}" (id: ${data.id}).`, structured: data };
     },
   });
